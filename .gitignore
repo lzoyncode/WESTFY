@@ -1,0 +1,12 @@
+/target/
+/dist/
+/snap/*.snap
+/parts/
+/stage/
+/prime/
+.flatpak-builder/
+/AGENTS.md
+/NOTES.md
+/UI_PROMPT.md
+/result
+/result-*
