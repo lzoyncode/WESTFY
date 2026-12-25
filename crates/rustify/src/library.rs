@@ -1528,6 +1528,18 @@ impl Desk {
             self.v.last_presence = None;
             self.save();
         }
+        if self.extra.discord
+            && self.setting_switch(
+                ui,
+                tr("Show download button on Discord"),
+                self.extra.discord_button,
+            )
+        {
+            self.extra.discord_button ^= true;
+            self.v.last_presence = None;
+            self.sync_discord();
+            self.save();
+        }
         para(
             ui,
             if let Some(p) = &self.presence {
@@ -1544,6 +1556,78 @@ impl Desk {
                 tr("Sharing is off.")
             },
         );
+        if !self.v.discord_id_init {
+            self.v.discord_id_input = if !self.extra.discord_client_id.trim().is_empty() {
+                self.extra.discord_client_id.clone()
+            } else {
+                discord::configured_client_id().unwrap_or_else(|| discord::DEFAULT_CLIENT_ID.into())
+            };
+            self.v.discord_id_init = true;
+        }
+        let id_hdr = row(ui, 22.);
+        let save_id_w = (ui.ctx.measure(tr("Save"), 13.5, Weight::Semibold).x + 42.).max(92.);
+        let id_field_w = (id_hdr.width() - save_id_w - 10.).max(140.);
+        text(
+            ui,
+            sub(id_hdr, 0., 2., id_hdr.width(), 18.),
+            tr("Discord Application ID"),
+            13.,
+            Weight::Medium,
+            MUTED,
+        );
+        let id_row = row(ui, 42.);
+        let mut typing_id = false;
+        ui.in_rect("discord-client-id", sub(id_row, 0., 2., id_field_w, 38.), |ui| {
+            let prev = ui.ctx.theme.body_size;
+            ui.ctx.theme.body_size = 13.5;
+            let resp = ui.add(TextEdit::new(&mut self.v.discord_id_input).width(id_field_w));
+            typing_id = resp.focused;
+            ui.ctx.theme.body_size = prev;
+        });
+        self.v.editing |= typing_id;
+        if pill(
+            ui,
+            "save-discord-id",
+            sub(id_row, id_field_w + 10., 2., save_id_w, 38.),
+            tr("Save"),
+            Some(Icon::Check),
+            false,
+        ) {
+            let cleaned = self.v.discord_id_input.trim().to_owned();
+            if cleaned.is_empty() || cleaned == discord::DEFAULT_CLIENT_ID {
+                self.extra.discord_client_id.clear();
+                self.v.discord_id_input = discord::DEFAULT_CLIENT_ID.into();
+                discord::save_client_id("");
+                self.save();
+                if self.extra.discord {
+                    if let Some(p) = self.presence.take() {
+                        p.clear();
+                    }
+                    self.presence = discord::spawn();
+                    self.v.last_presence = None;
+                    self.sync_discord();
+                }
+                ui.ctx.toast(Some(Icon::Check), tr("Discord Client ID saved"));
+            } else if discord::valid_client_id(&cleaned) {
+                self.extra.discord_client_id = cleaned.clone();
+                discord::save_client_id(&cleaned);
+                self.save();
+                if self.extra.discord {
+                    if let Some(p) = self.presence.take() {
+                        p.clear();
+                    }
+                    self.presence = discord::spawn();
+                    self.v.last_presence = None;
+                    self.sync_discord();
+                }
+                ui.ctx.toast(Some(Icon::Check), tr("Discord Client ID saved"));
+            } else {
+                ui.ctx.toast(
+                    Some(Icon::Warning),
+                    tr("Enter a valid 17–20 digit Discord Application ID"),
+                );
+            }
+        }
         para(
             ui,
             tr("Uses the WESTFY Discord application."),

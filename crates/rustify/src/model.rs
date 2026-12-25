@@ -527,6 +527,10 @@ pub struct Extras {
     pub history: Vec<String>,
     pub discord: bool,
     pub discord_migrated: bool,
+    #[serde(default = "default_true")]
+    pub discord_button: bool,
+    #[serde(default)]
+    pub discord_client_id: String,
     pub canvas: bool,
     pub reduce: bool,
     /// The library is folded to covers.
@@ -608,6 +612,9 @@ pub struct Extras {
     /// Folder track downloads are saved to. `None` means the system Downloads folder.
     #[serde(default)]
     pub download_dir: Option<String>,
+}
+fn default_true() -> bool {
+    true
 }
 fn normal_size() -> usize {
     1
@@ -812,6 +819,8 @@ pub struct View {
     pub copy_debug_info: bool,
     pub update_repo_input: String,
     pub update_repo_init: bool,
+    pub discord_id_input: String,
+    pub discord_id_init: bool,
     pub cache_bytes: Option<u64>,
     pub scanning: bool,
     pub rescan: bool,

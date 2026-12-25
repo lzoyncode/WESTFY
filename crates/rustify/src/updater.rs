@@ -1515,9 +1515,9 @@ pub(super) fn update_secondary(ui: &mut Ui, slot: Rect, label: &str) -> bool {
 // Keep the short in-app list available offline, including for manual upgrades.
 fn highlights() -> impl Iterator<Item = &'static str> {
     [
-        tr("Windows-first low-RAM build with working-set trimming"),
-        tr("Native DX12 Liquid Glass & Spotify UI with 2-thread async runtime"),
-        tr("Full Spotify streaming, 6/12-band EQ, lyrics, Mix, Connect & tray controls"),
+        tr("Native WESTFY Discord Rich Presence with logo badge & download button"),
+        tr("Configurable Discord Application ID and automatic GitHub Releases updates"),
+        tr("Windows-first low-RAM build with Liquid Glass & Spotify themes"),
     ]
     .into_iter()
 }

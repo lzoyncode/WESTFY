@@ -739,5 +739,13 @@
  "Update repository saved": "Repositorio de actualizaciones guardado",
  "Update repository isn’t set (e.g. owner/westfy)": "No se ha definido el repositorio (p. ej. owner/westfy)",
  "Update from file…": "Actualizar desde archivo…",
- "Installing update…": "Instalando actualización…"
+ "Installing update…": "Instalando actualización…",
+ "Download WESTFY": "Descargar WESTFY",
+ "Show download button on Discord": "Mostrar botón de descarga en Discord",
+ "Discord Application ID": "ID de aplicación de Discord",
+ "Discord Client ID saved": "Client ID de Discord guardado",
+ "Enter a valid 17–20 digit Discord Application ID": "Introduce un ID de aplicación de Discord válido de 17 a 20 dígitos",
+ "Native WESTFY Discord Rich Presence with logo badge & download button": "Discord Rich Presence nativo de WESTFY con insignia y botón de descarga",
+ "Configurable Discord Application ID and automatic GitHub Releases updates": "ID de aplicación de Discord configurable y actualizaciones automáticas vía GitHub Releases",
+ "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Compilación para Windows de bajo consumo con temas Liquid Glass y Spotify"
 }

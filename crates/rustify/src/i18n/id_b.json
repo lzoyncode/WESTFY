@@ -746,5 +746,13 @@
  "Update repository saved": "Repositori pembaruan disimpan",
  "Update repository isn’t set (e.g. owner/westfy)": "Repositori pembaruan belum diatur (mis. owner/westfy)",
  "Update from file…": "Perbarui dari file…",
- "Installing update…": "Memasang pembaruan…"
+ "Installing update…": "Memasang pembaruan…",
+ "Download WESTFY": "Unduh WESTFY",
+ "Show download button on Discord": "Tampilkan tombol unduh di Discord",
+ "Discord Application ID": "ID Aplikasi Discord",
+ "Discord Client ID saved": "Discord Client ID disimpan",
+ "Enter a valid 17–20 digit Discord Application ID": "Masukkan ID Aplikasi Discord yang valid (17–20 digit)",
+ "Native WESTFY Discord Rich Presence with logo badge & download button": "Discord Rich Presence asli WESTFY dengan lencana logo & tombol unduh",
+ "Configurable Discord Application ID and automatic GitHub Releases updates": "ID Aplikasi Discord yang dapat disesuaikan & pembaruan otomatis GitHub Releases",
+ "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Build Windows hemat RAM dengan tema Liquid Glass & Spotify"
 }

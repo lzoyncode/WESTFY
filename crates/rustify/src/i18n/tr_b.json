@@ -739,5 +739,13 @@
  "Update repository saved": "Güncelleme deposu kaydedildi",
  "Update repository isn’t set (e.g. owner/westfy)": "Güncelleme deposu ayarlı değil (ör. kullanici/westfy)",
  "Update from file…": "Dosyadan güncelle…",
- "Installing update…": "Güncelleme kuruluyor…"
+ "Installing update…": "Güncelleme kuruluyor…",
+ "Download WESTFY": "WESTFY İndir",
+ "Show download button on Discord": "Discord’da indirme butonu göster",
+ "Discord Application ID": "Discord Uygulama Kimliği (Client ID)",
+ "Discord Client ID saved": "Discord Client ID kaydedildi",
+ "Enter a valid 17–20 digit Discord Application ID": "Geçerli 17–20 haneli bir Discord Uygulama Kimliği girin",
+ "Native WESTFY Discord Rich Presence with logo badge & download button": "WESTFY logosu ve indirme butonuyla yerel Discord Rich Presence",
+ "Configurable Discord Application ID and automatic GitHub Releases updates": "Özelleştirilebilir Discord Application ID ve otomatik GitHub güncellemeleri",
+ "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Liquid Glass ve Spotify temalarıyla Windows odaklı düşük RAM yapısı"
 }

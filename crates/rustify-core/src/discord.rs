@@ -1,10 +1,9 @@
 //! Discord Rich Presence (raw IPC over `\\.\pipe\discord-ipc-N` on Windows,
 //! Unix domain sockets on Linux/macOS).
 //!
-//! Every install uses the built-in public application id [`DEFAULT_CLIENT_ID`].
-//! The CLI accepts `RUSTIFY_DISCORD_CLIENT_ID` for development/testing.
-//! Optional application logo asset key (e.g. `rustify_logo`) via
-//! `RUSTIFY_DISCORD_ASSET` or `%LOCALAPPDATA%\rustify\discord_asset.txt`.
+//! Every install uses the built-in public application id [`DEFAULT_CLIENT_ID`] (`WESTFY`),
+//! or an optional override via `WESTFY_DISCORD_CLIENT_ID` / Settings /
+//! `%LOCALAPPDATA%\WESTFY\discord_client_id.txt`.
 
 use crate::{catalog::Track, user_data::data_dir};
 use serde_json::{json, Value};
@@ -25,6 +24,8 @@ pub struct DiscordActivity {
     pub end_timestamp: Option<u64>,
     cover: Option<String>,
     link: Option<String>,
+    album: Option<String>,
+    button_label: Option<String>,
 }
 
 impl DiscordActivity {
@@ -40,6 +41,17 @@ impl DiscordActivity {
             ),
             ..Self::default()
         }
+    }
+
+    pub fn with_download_button(mut self, enabled: bool, label: impl Into<String>) -> Self {
+        self.button_label = if enabled {
+            let text = label.into();
+            let trimmed = text.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        } else {
+            None
+        };
+        self
     }
 
     /// Builds an activity for a track/position; the timer is adjusted by the
@@ -64,6 +76,11 @@ impl DiscordActivity {
                             && id.bytes().all(|c| c.is_ascii_alphanumeric())
                     })
             });
+        let album = track
+            .album
+            .as_ref()
+            .map(|a| a.name.trim().to_owned())
+            .filter(|s| !s.is_empty());
         Self {
             details: track.title.clone(),
             state: track.artist_names.trim().to_owned(),
@@ -71,6 +88,8 @@ impl DiscordActivity {
             end_timestamp,
             cover,
             link,
+            album,
+            button_label: Some("WESTFY".into()),
         }
     }
 }
@@ -108,15 +127,42 @@ impl DiscordPresence {
     }
 }
 
-/// Public application registered for desktop Rich Presence.
-pub const DEFAULT_CLIENT_ID: &str = "1583970475883626640";
-const WESTFY_LOGO: &str = "westfy_logo";
+/// Public WESTFY application registered for desktop Rich Presence.
+pub const DEFAULT_CLIENT_ID: &str = "1586149807959834818";
+pub const WESTFY_LOGO_URL: &str =
+    "https://raw.githubusercontent.com/lzoyncode/WESTFY/main/assets/westfy_logo.png";
+pub const RELEASE_URL: &str = "https://github.com/lzoyncode/WESTFY/releases/latest";
+
+fn client_id_file() -> std::path::PathBuf {
+    data_dir().join("discord_client_id.txt")
+}
+
+pub fn save_client_id(raw: &str) {
+    let trimmed = raw.trim();
+    let path = client_id_file();
+    if trimmed.is_empty() || trimmed == DEFAULT_CLIENT_ID {
+        let _ = fs::remove_file(path);
+        return;
+    }
+    if valid_client_id(trimmed) {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(path, trimmed);
+    }
+}
 
 pub fn configured_client_id() -> Option<String> {
     if let Ok(id) = std::env::var("WESTFY_DISCORD_CLIENT_ID")
         .or_else(|_| std::env::var("RUSTIFY_DISCORD_CLIENT_ID"))
     {
         let id = id.trim();
+        if valid_client_id(id) {
+            return Some(id.to_string());
+        }
+    }
+    if let Ok(raw) = fs::read_to_string(client_id_file()) {
+        let id = raw.trim();
         if valid_client_id(id) {
             return Some(id.to_string());
         }
@@ -144,9 +190,10 @@ pub fn valid_client_id(id: &str) -> bool {
     (17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Starts desktop Rich Presence using the registered Rustify application.
+/// Starts desktop Rich Presence using the configured (or default WESTFY) Discord application.
 pub fn spawn() -> Option<DiscordPresence> {
-    Some(spawn_with_client_id(DEFAULT_CLIENT_ID, configured_asset()))
+    let id = configured_client_id().unwrap_or_else(|| DEFAULT_CLIENT_ID.to_string());
+    Some(spawn_with_client_id(&id, configured_asset()))
 }
 
 /// Performs only the IPC handshake (for diagnostics / CLI tests).
@@ -192,12 +239,22 @@ fn activity_json(activity: &DiscordActivity, asset: Option<&str>) -> Value {
         }
         obj.insert("timestamps".into(), times);
     }
-    let logo = asset.filter(|s| !s.is_empty()).unwrap_or(WESTFY_LOGO);
+    let logo = asset.filter(|s| !s.is_empty()).unwrap_or(WESTFY_LOGO_URL);
     let mut assets = if let Some(cover) = &activity.cover {
         json!({ "large_image": cover })
     } else {
         json!({ "large_image": logo })
     };
+    if let Some(album) = activity
+        .album
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        assets["large_text"] = json!(truncate_field(album, 128));
+    }
+    assets["small_image"] = json!(logo);
+    assets["small_text"] = json!("WESTFY");
     if let Some(url) = &activity.link {
         obj.insert("details_url".into(), json!(url));
         if activity.cover.is_some() {
@@ -205,6 +262,17 @@ fn activity_json(activity: &DiscordActivity, asset: Option<&str>) -> Value {
         }
     }
     obj.insert("assets".into(), assets);
+    if let Some(label) = activity
+        .button_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        obj.insert(
+            "buttons".into(),
+            json!([{ "label": truncate_field(label, 32), "url": RELEASE_URL }]),
+        );
+    }
     Value::Object(obj)
 }
 
@@ -783,7 +851,7 @@ mod tests {
 
     #[test]
     fn built_in_application_id_is_valid() {
-        assert_eq!(DEFAULT_CLIENT_ID, "1583970475883626640");
+        assert_eq!(DEFAULT_CLIENT_ID, "1586149807959834818");
         assert!(valid_client_id(DEFAULT_CLIENT_ID));
     }
 
@@ -839,15 +907,18 @@ mod tests {
             }),
             ..Default::default()
         };
-        let activity = DiscordActivity::for_track(&track, 25_000, 180_000);
+        let activity =
+            DiscordActivity::for_track(&track, 25_000, 180_000).with_download_button(true, "WESTFY İndir");
         let json = activity_json(&activity, None);
         assert_eq!(
             json["assets"]["large_image"],
             "https://i.scdn.co/image/abc123"
         );
-        assert!(json["assets"].get("small_image").is_none());
-        assert!(json["assets"].get("large_text").is_none());
-        assert!(json.get("buttons").is_none());
+        assert_eq!(json["assets"]["large_text"], "Test album");
+        assert_eq!(json["assets"]["small_image"], WESTFY_LOGO_URL);
+        assert_eq!(json["assets"]["small_text"], "WESTFY");
+        assert_eq!(json["buttons"][0]["label"], "WESTFY İndir");
+        assert_eq!(json["buttons"][0]["url"], RELEASE_URL);
         assert_eq!(
             json["details_url"],
             "https://open.spotify.com/track/0123456789abcdefghijkL"
@@ -864,11 +935,15 @@ mod tests {
             uri: "spotify:local:private".into(),
             ..track
         };
-        let local = activity_json(&DiscordActivity::for_track(&local, 0, 0), None);
+        let local = activity_json(
+            &DiscordActivity::for_track(&local, 0, 0).with_download_button(false, ""),
+            None,
+        );
         assert!(local.get("buttons").is_none());
         assert!(local.get("details_url").is_none());
         assert!(local["assets"].get("large_url").is_none());
-        assert_eq!(local["assets"]["large_image"], WESTFY_LOGO);
+        assert_eq!(local["assets"]["large_image"], WESTFY_LOGO_URL);
+        assert_eq!(local["assets"]["small_image"], WESTFY_LOGO_URL);
         assert!(public_link("spotify:episode:0123456789abcdefghijkL").is_some());
         assert!(public_link("spotify:track:0123456789abcdefghijkL?token").is_none());
         assert!(ready(br#"{"evt":"READY"}"#));
@@ -880,7 +955,8 @@ mod tests {
     fn live_discord_application() {
         let mut pipe = imp::connect_and_handshake(DEFAULT_CLIENT_ID).expect("Discord READY");
         let mut nonce = 1;
-        let mut activity = DiscordActivity::now("WESTFY", "Rich Presence");
+        let mut activity = DiscordActivity::now("WESTFY", "Rich Presence")
+            .with_download_button(true, "WESTFY İndir");
         activity.end_timestamp = activity.start_timestamp.map(|s| s + 60);
         activity.link = Some("https://open.spotify.com/".into());
         let reply = send_activity(&mut pipe, pid(), Some(&activity), None, &mut nonce);
@@ -893,7 +969,7 @@ mod tests {
         let start = data["timestamps"]["start"].as_u64().unwrap();
         let end = data["timestamps"]["end"].as_u64().unwrap();
         assert!(matches!(end - start, 60 | 60_000));
-        assert!(data.get("buttons").is_none());
+        assert_eq!(data["buttons"][0], "WESTFY İndir");
     }
 
     #[test]

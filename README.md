@@ -32,7 +32,7 @@ WESTFY is based on the MIT-licensed open-source [Rustify](https://github.com/Dav
 - Beat-matched **Mix** transitions with tempo/key detection and transition editor
 - Synced lyrics (Spotify & LRCLIB) with word/line/fill highlighting
 - Canvas playback, Windows SMTC media controls, global hotkeys, and system tray
-- Discord Rich Presence (desktop IPC) and Spotify Connect (beta)
+- Discord Rich Presence (WESTFY app ID `1586149807959834818`, `westfy_logo.png` badge, download button & custom Client ID setting) and Spotify Connect (beta)
 - Per-user Windows installer (`Setup.exe`), 1-click GitHub Releases auto-updater, isolated single-instance mutex (`Local\WESTFY.Player.v1`), and optional Windows startup entry
 
 ## Windows Low-RAM Tuning

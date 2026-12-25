@@ -364,6 +364,9 @@ impl Desk {
         if !cfg!(test) {
             d.jobs.dj_access();
         }
+        if !d.extra.discord_client_id.trim().is_empty() {
+            discord::save_client_id(&d.extra.discord_client_id);
+        }
         if d.extra.discord && !cfg!(test) {
             d.presence = discord::spawn()
         }
@@ -1377,7 +1380,10 @@ impl Desk {
             } else {
                 t.duration_ms
             };
-            p.set(discord::DiscordActivity::for_track(t, a.position_ms, duration));
+            p.set(
+                discord::DiscordActivity::for_track(t, a.position_ms, duration)
+                    .with_download_button(self.extra.discord_button, tr("Download WESTFY")),
+            );
         } else if self.v.last_presence.take().is_some() {
             p.clear()
         }
