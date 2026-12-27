@@ -754,5 +754,15 @@
  "Enter a valid 17–20 digit Discord Application ID": "Masukkan ID Aplikasi Discord yang valid (17–20 digit)",
  "Native WESTFY Discord Rich Presence with logo badge & download button": "Discord Rich Presence asli WESTFY dengan lencana logo & tombol unduh",
  "Configurable Discord Application ID and automatic GitHub Releases updates": "ID Aplikasi Discord yang dapat disesuaikan & pembaruan otomatis GitHub Releases",
- "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Build Windows hemat RAM dengan tema Liquid Glass & Spotify"
+ "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Build Windows hemat RAM dengan tema Liquid Glass & Spotify",
+ "Import theme (.css)…": "Impor tema (.css)…",
+ "Theme applied: {name}": "Tema diterapkan: {name}",
+ "Theme applied": "Tema diterapkan",
+ "Couldn’t load theme file (no valid WESTFY CSS rules found)": "Gagal memuat file tema (tidak ada aturan CSS WESTFY yang valid)",
+ "Reset theme": "Atur ulang tema",
+ "Drag and drop any .css theme file onto the WESTFY window, or load one from disk.": "Seret dan lepas file tema .css ke jendela WESTFY, atau muat dari disk.",
+ "Open theme store…": "Buka toko tema…",
+ "lzoynwest Theme Store integration with 1-click CSS import": "Integrasi toko tema lzoynwest dengan impor CSS 1 klik",
+ "Custom wallpaper photo support (--bg-image) & drag-and-drop themes": "Dukungan foto latar (--bg-image) & seret-lepas tema .css",
+ "Extended CSS theme variables & automatic GitHub Releases updates": "Variabel tema CSS tambahan & pembaruan otomatis GitHub Releases"
 }

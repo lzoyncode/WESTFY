@@ -299,6 +299,7 @@ impl Desk {
         if css::spotify() {
             let all = ctx.screen;
             ctx.background().fill(all, 0., css::active().bg_top.unwrap_or(Color::BLACK));
+            let _ = self.art.custom_wallpaper(ctx, g, 0x9a60ac);
             self.spotify_layout(ctx)
         } else {
             self.backdrop(ctx, g);

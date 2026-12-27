@@ -747,5 +747,15 @@
  "Enter a valid 17–20 digit Discord Application ID": "Introduce un ID de aplicación de Discord válido de 17 a 20 dígitos",
  "Native WESTFY Discord Rich Presence with logo badge & download button": "Discord Rich Presence nativo de WESTFY con insignia y botón de descarga",
  "Configurable Discord Application ID and automatic GitHub Releases updates": "ID de aplicación de Discord configurable y actualizaciones automáticas vía GitHub Releases",
- "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Compilación para Windows de bajo consumo con temas Liquid Glass y Spotify"
+ "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Compilación para Windows de bajo consumo con temas Liquid Glass y Spotify",
+ "Import theme (.css)…": "Importar tema (.css)…",
+ "Theme applied: {name}": "Tema aplicado: {name}",
+ "Theme applied": "Tema aplicado",
+ "Couldn’t load theme file (no valid WESTFY CSS rules found)": "No se pudo cargar el tema (no se encontraron reglas CSS válidas de WESTFY)",
+ "Reset theme": "Restablecer tema",
+ "Drag and drop any .css theme file onto the WESTFY window, or load one from disk.": "Arrastra y suelta cualquier archivo de tema .css en la ventana de WESTFY o cárgalo desde el disco.",
+ "Open theme store…": "Abrir tienda de temas…",
+ "lzoynwest Theme Store integration with 1-click CSS import": "Integración con la tienda lzoynwest e importación CSS en 1 clic",
+ "Custom wallpaper photo support (--bg-image) & drag-and-drop themes": "Soporte de fondos con foto (--bg-image) y temas .css al arrastrar",
+ "Extended CSS theme variables & automatic GitHub Releases updates": "Variables CSS ampliadas y actualizaciones automáticas en GitHub Releases"
 }

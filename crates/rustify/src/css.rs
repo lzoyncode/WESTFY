@@ -19,6 +19,9 @@ pub struct CustomTheme {
     pub bg_glow: Option<Color>,
     pub wallpaper_opacity: Option<f32>,
     pub bg_overlay_opacity: Option<f32>,
+    pub bg_image_hash: u64,
+    pub bg_image_opacity: Option<f32>,
+    pub bg_image_blur: Option<f32>,
 
     pub accent: Option<Color>,
     pub text: Option<Color>,
@@ -161,9 +164,9 @@ impl CustomTheme {
     /// These colors, and those of `base` where there are none.
     fn over(self, base: Self) -> Self {
         macro_rules! merge {
-            ($($field:ident)*) => { Self { $($field: self.$field.or(base.$field)),* } };
+            ($($field:ident)*) => { Self { $($field: self.$field.or(base.$field)),* , bg_image_hash: if self.bg_image_hash != 0 { self.bg_image_hash } else { base.bg_image_hash } } };
         }
-        merge!(bg_top bg_bottom bg_glow wallpaper_opacity bg_overlay_opacity accent text muted faint ink
+        merge!(bg_top bg_bottom bg_glow wallpaper_opacity bg_overlay_opacity bg_image_opacity bg_image_blur accent text muted faint ink
             button_bg button_bg_bottom button_hover_bg button_color button_border button_opacity
             button_active_bg button_active_bg_bottom button_active_color play_bg play_bg_bottom play_color
             icon_color icon_hover_bg panel_bg surface_bg surface_bg_bottom surface_border surface_opacity
@@ -171,10 +174,18 @@ impl CustomTheme {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParsedCss {
+    pub theme: CustomTheme,
+    pub bg_image: Option<String>,
+}
+
 thread_local! {
     static ACTIVE_THEME: RefCell<CustomTheme> = RefCell::new(CustomTheme::default());
+    static ACTIVE_BG_IMAGE: RefCell<Option<String>> = const { RefCell::new(None) };
     /// What the listener's own file says, without the colors of the version below it.
     static OWN: Cell<CustomTheme> = Cell::new(CustomTheme::default());
+    static OWN_BG_IMAGE: RefCell<Option<String>> = const { RefCell::new(None) };
     static SKIN: Cell<Skin> = const { Cell::new(Skin::Glass) };
     static GLASS_COLOR: Cell<ThemeColor> = const { Cell::new(ThemeColor::Default) };
     static SPOTIFY_COLOR: Cell<ThemeColor> = const { Cell::new(ThemeColor::Default) };
@@ -184,15 +195,28 @@ pub fn active() -> CustomTheme {
     ACTIVE_THEME.with(|cell| *cell.borrow())
 }
 
-pub fn set_active(theme: CustomTheme) {
-    OWN.set(theme);
+pub fn active_bg_image() -> Option<String> {
+    ACTIVE_BG_IMAGE.with(|cell| cell.borrow().clone())
+}
+
+pub fn set_active_parsed(parsed: ParsedCss) {
+    OWN.set(parsed.theme);
+    OWN_BG_IMAGE.with(|cell| *cell.borrow_mut() = parsed.bg_image.clone());
     let base = if spotify() {
         CustomTheme::spotify_palette(SPOTIFY_COLOR.get())
     } else {
         CustomTheme::glass_palette(GLASS_COLOR.get())
     };
-    let theme = theme.over(base);
+    let theme = parsed.theme.over(base);
     ACTIVE_THEME.with(|cell| *cell.borrow_mut() = theme);
+    ACTIVE_BG_IMAGE.with(|cell| *cell.borrow_mut() = parsed.bg_image);
+}
+
+pub fn set_active(theme: CustomTheme) {
+    set_active_parsed(ParsedCss {
+        theme,
+        bg_image: None,
+    });
 }
 
 /// Whether the Spotify version of the interface is drawn.
@@ -202,7 +226,10 @@ pub fn spotify() -> bool {
 
 pub fn set_skin(skin: Skin) {
     if SKIN.replace(skin) != skin {
-        set_active(OWN.get())
+        set_active_parsed(ParsedCss {
+            theme: OWN.get(),
+            bg_image: OWN_BG_IMAGE.with(|cell| cell.borrow().clone()),
+        });
     }
 }
 
@@ -210,7 +237,10 @@ pub fn set_palette(glass: ThemeColor, spotify_col: ThemeColor) {
     let g_changed = GLASS_COLOR.replace(glass) != glass;
     let s_changed = SPOTIFY_COLOR.replace(spotify_col) != spotify_col;
     if g_changed || s_changed {
-        set_active(OWN.get())
+        set_active_parsed(ParsedCss {
+            theme: OWN.get(),
+            bg_image: OWN_BG_IMAGE.with(|cell| cell.borrow().clone()),
+        });
     }
 }
 
@@ -227,8 +257,73 @@ pub fn apply_to_context(ctx: &mut Context, default_accent: Color) {
     }
 }
 
+pub const THEME_STORE_URL: &str = "https://lzoynwest.com.tr/#magaza";
+
 pub fn default_css_path() -> PathBuf {
     user_data::data_dir().join("custom.css")
+}
+
+pub fn is_css_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("css"))
+}
+
+static RELOAD_NEEDED: AtomicBool = AtomicBool::new(false);
+
+pub fn request_reload() {
+    RELOAD_NEEDED.store(true, Ordering::Release);
+}
+
+pub fn take_reload() -> bool {
+    RELOAD_NEEDED.swap(false, Ordering::AcqRel)
+}
+
+fn extract_theme_name(raw: &str) -> Option<String> {
+    for line in raw.lines().take(24) {
+        let lower = line.to_ascii_lowercase();
+        if let Some(pos) = lower.find("@westfy-name:") {
+            let value = line[pos + "@westfy-name:".len()..]
+                .trim()
+                .trim_end_matches("*/")
+                .trim()
+                .trim_matches(['"', '\''])
+                .trim();
+            if !value.is_empty() {
+                return Some(value.chars().take(64).collect());
+            }
+        }
+    }
+    None
+}
+
+/// Validates and copies a community `.css` file into `default_css_path()` cleanly.
+pub fn import_css_file_to(source: &Path, dest: &Path) -> Result<Option<String>, String> {
+    const MAX_CSS_BYTES: u64 = 3 * 1024 * 1024;
+    let meta = std::fs::metadata(source).map_err(|e| format!("read theme: {e}"))?;
+    if meta.len() == 0 || meta.len() > MAX_CSS_BYTES {
+        return Err("invalid theme size".into());
+    }
+    let raw = std::fs::read_to_string(source).map_err(|e| format!("read utf8 css: {e}"))?;
+    let (_, rules) = parse_css_with_stats(&raw);
+    if rules == 0 {
+        return Err("no valid css rules".into());
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("theme dir: {e}"))?;
+    }
+    let tmp = dest.with_extension("css.tmp");
+    std::fs::write(&tmp, raw.as_bytes()).map_err(|e| format!("write theme: {e}"))?;
+    if let Err(e) = std::fs::rename(&tmp, dest) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("save theme: {e}"));
+    }
+    request_reload();
+    Ok(extract_theme_name(&raw))
+}
+
+pub fn import_css_file(source: &Path) -> Result<Option<String>, String> {
+    import_css_file_to(source, &default_css_path())
 }
 
 const TEMPLATE_CSS: &str = r#"/* WESTFY Custom CSS — changes apply immediately (hot-reload)
@@ -376,9 +471,9 @@ pub struct CssWatcher {
     enabled: bool,
     loaded: bool,
     started: bool,
-    theme: CustomTheme,
-    rx: mpsc::Receiver<CustomTheme>,
-    tx: mpsc::Sender<CustomTheme>,
+    theme: ParsedCss,
+    rx: mpsc::Receiver<ParsedCss>,
+    tx: mpsc::Sender<ParsedCss>,
     window: Arc<Mutex<Option<Arc<Window>>>>,
     stop: Arc<AtomicBool>,
     watch_enabled: Arc<AtomicBool>,
@@ -392,7 +487,7 @@ impl CssWatcher {
             enabled: false,
             loaded: false,
             started: false,
-            theme: CustomTheme::default(),
+            theme: ParsedCss::default(),
             rx,
             tx,
             window: Arc::new(Mutex::new(None)),
@@ -413,10 +508,10 @@ impl CssWatcher {
         }
     }
 
-    fn read_theme(path: &Path) -> CustomTheme {
+    fn read_theme(path: &Path) -> ParsedCss {
         std::fs::read_to_string(path)
             .ok()
-            .map(|raw| parse_css_with_stats(&raw).0)
+            .map(|raw| parse_css_full(&raw).0)
             .unwrap_or_default()
     }
 
@@ -455,7 +550,7 @@ impl CssWatcher {
                                 }
                                 theme
                             } else {
-                                CustomTheme::default()
+                                ParsedCss::default()
                             };
                             if tx.send(theme).is_err() {
                                 break;
@@ -479,11 +574,16 @@ impl CssWatcher {
             self.enabled = enabled;
             self.watch_enabled.store(enabled, Ordering::Relaxed);
             if !enabled {
-                self.theme = CustomTheme::default();
+                self.theme = ParsedCss::default();
                 self.loaded = false;
             }
             self.sync_active();
         }
+    }
+
+    pub fn force_reload(&mut self) -> bool {
+        self.loaded = false;
+        self.poll()
     }
 
     pub fn poll(&mut self) -> bool {
@@ -509,9 +609,9 @@ impl CssWatcher {
 
     pub fn sync_active(&self) {
         if self.enabled {
-            set_active(self.theme);
+            set_active_parsed(self.theme.clone());
         } else {
-            set_active(CustomTheme::default());
+            set_active_parsed(ParsedCss::default());
         }
     }
 }
@@ -523,6 +623,11 @@ impl Drop for CssWatcher {
 }
 
 pub fn parse_css_with_stats(input: &str) -> (CustomTheme, usize) {
+    let (parsed, count) = parse_css_full(input);
+    (parsed.theme, count)
+}
+
+pub fn parse_css_full(input: &str) -> (ParsedCss, usize) {
     let cleaned = strip_comments(input);
     let mut vars: HashMap<String, String> = HashMap::new();
     let mut rules: Vec<(Vec<String>, Vec<(String, String)>)> = Vec::new();
@@ -532,26 +637,27 @@ pub fn parse_css_with_stats(input: &str) -> (CustomTheme, usize) {
     }
 
     let mut theme = CustomTheme::default();
+    let mut bg_image: Option<String> = None;
     let mut count = 0usize;
 
     for (selectors, decls) in &rules {
         for (prop, raw_val) in decls {
             let val = resolve_vars(raw_val, &vars, 0);
             if prop.starts_with("--") {
-                if apply_var(&mut theme, prop, &val) {
+                if apply_var_full(&mut theme, &mut bg_image, prop, &val) {
                     count += 1;
                 }
                 continue;
             }
             for sel in selectors {
-                if apply_selector_prop(&mut theme, sel, prop, &val) {
+                if apply_selector_prop_full(&mut theme, &mut bg_image, sel, prop, &val) {
                     count += 1;
                 }
             }
         }
     }
 
-    (theme, count)
+    (ParsedCss { theme, bg_image }, count)
 }
 
 fn parse_css_block(
@@ -600,8 +706,27 @@ fn strip_comments(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let bytes = input.as_bytes();
     let mut i = 0;
+    let mut quote: Option<u8> = None;
     while i < bytes.len() {
-        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            out.push(b as char);
+            if b == b'\\' && i + 1 < bytes.len() {
+                out.push(bytes[i + 1] as char);
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            quote = Some(b);
+            out.push(b as char);
+            i += 1;
+        } else if i + 1 < bytes.len() && b == b'/' && bytes[i + 1] == b'*' {
             i += 2;
             while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
                 i += 1;
@@ -622,9 +747,22 @@ fn split_blocks(input: &str) -> Vec<(&str, &str)> {
     let mut depth = 0usize;
     let mut sel_start = 0usize;
     let mut body_start = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
 
     for (idx, ch) in input.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
         match ch {
+            '"' | '\'' => quote = Some(ch),
             '{' => {
                 if depth == 0 {
                     body_start = idx + 1;
@@ -652,9 +790,22 @@ fn split_declarations(body: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut paren_depth = 0usize;
     let mut start = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
 
     for (idx, ch) in body.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
         match ch {
+            '"' | '\'' => quote = Some(ch),
             '(' => paren_depth += 1,
             ')' => paren_depth = paren_depth.saturating_sub(1),
             ';' if paren_depth == 0 => {
@@ -734,6 +885,106 @@ fn split_top_level_comma(s: &str) -> (&str, Option<&str>) {
         }
     }
     (s, None)
+}
+
+fn hash_url64(s: &str) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for b in s.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    if h == 0 { 1 } else { h }
+}
+
+fn parse_css_url(val: &str) -> Option<Option<String>> {
+    let trimmed = val.trim();
+    if trimmed.eq_ignore_ascii_case("none") {
+        return Some(None);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let start = lower.find("url(")?;
+    let rest = &trimmed[start + 4..];
+    let end = find_matching_paren(rest)?;
+    let mut inner = rest[..end].trim();
+    if (inner.starts_with('"') && inner.ends_with('"') && inner.len() >= 2)
+        || (inner.starts_with('\'') && inner.ends_with('\'') && inner.len() >= 2)
+    {
+        inner = inner[1..inner.len() - 1].trim();
+    }
+    let inner_lower = inner.to_ascii_lowercase();
+    let allowed_http = inner_lower.starts_with("http://") || inner_lower.starts_with("https://");
+    let allowed_data = inner_lower.starts_with("data:image/png;base64,")
+        || inner_lower.starts_with("data:image/jpeg;base64,")
+        || inner_lower.starts_with("data:image/jpg;base64,");
+    if !(allowed_http || allowed_data) {
+        return None;
+    }
+    if allowed_data {
+        let cleaned: String = inner.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        return Some(Some(cleaned));
+    }
+    Some(Some(inner.to_string()))
+}
+
+fn set_bg_image(t: &mut CustomTheme, bg_image: &mut Option<String>, parsed: Option<String>) {
+    match parsed {
+        Some(url) => {
+            t.bg_image_hash = hash_url64(&url);
+            *bg_image = Some(url);
+        }
+        None => {
+            t.bg_image_hash = 0;
+            *bg_image = None;
+        }
+    }
+}
+
+fn apply_var_full(t: &mut CustomTheme, bg_image: &mut Option<String>, name: &str, val: &str) -> bool {
+    match name {
+        "--bg-image" | "--background-image" | "--wallpaper-image" => {
+            if let Some(parsed) = parse_css_url(val) {
+                set_bg_image(t, bg_image, parsed);
+                return true;
+            }
+            return false;
+        }
+        "--bg-image-opacity" | "--wallpaper-image-opacity" => {
+            if let Some(v) = parse_opacity(val) {
+                t.bg_image_opacity = Some(v);
+                return true;
+            }
+            return false;
+        }
+        "--bg-image-blur" | "--wallpaper-image-blur" => {
+            if let Some(v) = parse_px(val) {
+                t.bg_image_blur = Some(v.clamp(0.0, 36.0));
+                return true;
+            }
+            return false;
+        }
+        _ => {}
+    }
+    apply_var(t, name, val)
+}
+
+fn apply_selector_prop_full(
+    t: &mut CustomTheme,
+    bg_image: &mut Option<String>,
+    sel: &str,
+    prop: &str,
+    val: &str,
+) -> bool {
+    if matches!(
+        sel,
+        ":root" | "body" | "html" | ".app" | "window" | ".background" | ".bg" | ".wallpaper"
+    ) && matches!(prop, "background" | "background-image")
+    {
+        if let Some(parsed) = parse_css_url(val) {
+            set_bg_image(t, bg_image, parsed);
+            return true;
+        }
+    }
+    apply_selector_prop(t, sel, prop, val)
 }
 
 fn apply_var(t: &mut CustomTheme, name: &str, val: &str) -> bool {
@@ -864,6 +1115,12 @@ fn apply_var(t: &mut CustomTheme, name: &str, val: &str) -> bool {
                 return true;
             }
         }
+        "--button-active-bg-bottom" | "--btn-active-bg-bottom" | "--button-primary-bg-bottom" => {
+            if let Some(c) = parse_color(val) {
+                t.button_active_bg_bottom = Some(c);
+                return true;
+            }
+        }
         "--button-active-color" | "--btn-active-color" | "--button-primary-color" => {
             if let Some(c) = parse_color(val) {
                 t.button_active_color = Some(c);
@@ -878,6 +1135,12 @@ fn apply_var(t: &mut CustomTheme, name: &str, val: &str) -> bool {
             }
             if let Some(c) = parse_color(val) {
                 t.play_bg = Some(c);
+                t.play_bg_bottom = Some(c);
+                return true;
+            }
+        }
+        "--play-bg-bottom" => {
+            if let Some(c) = parse_color(val) {
                 t.play_bg_bottom = Some(c);
                 return true;
             }
@@ -900,6 +1163,12 @@ fn apply_var(t: &mut CustomTheme, name: &str, val: &str) -> bool {
                 return true;
             }
         }
+        "--panel-bg" => {
+            if let Some(c) = parse_color(val) {
+                t.panel_bg = Some(c);
+                return true;
+            }
+        }
         "--surface-bg" | "--card-bg" => {
             if let Some((top, bottom)) = parse_gradient(val) {
                 t.surface_bg = Some(top);
@@ -908,6 +1177,12 @@ fn apply_var(t: &mut CustomTheme, name: &str, val: &str) -> bool {
             }
             if let Some(c) = parse_color(val) {
                 t.surface_bg = Some(c);
+                t.surface_bg_bottom = Some(c);
+                return true;
+            }
+        }
+        "--surface-bg-bottom" | "--card-bg-bottom" => {
+            if let Some(c) = parse_color(val) {
                 t.surface_bg_bottom = Some(c);
                 return true;
             }
@@ -1613,5 +1888,81 @@ mod tests {
 
         drop(watcher);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_valid_theme_and_rejects_empty_or_invalid() {
+        let dir = std::env::temp_dir().join(format!(
+            "westfy-css-import-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src_ok = dir.join("neon.css");
+        let src_bad = dir.join("empty.css");
+        let dest = dir.join("custom.css");
+
+        std::fs::write(
+            &src_ok,
+            "/* @westfy-name: Cyberpunk Neon */\n:root { --accent: #ff2a85; --bg-top: #0c0618; --blur: 24px; }",
+        )
+        .unwrap();
+        std::fs::write(&src_bad, "/* no recognized tokens */\n.unknown { foo: bar; }").unwrap();
+
+        assert!(import_css_file_to(&src_bad, &dest).is_err());
+        assert!(!dest.exists());
+
+        let name = import_css_file_to(&src_ok, &dest).unwrap();
+        assert_eq!(name.as_deref(), Some("Cyberpunk Neon"));
+        assert!(dest.is_file());
+        let (parsed, count) = parse_css_with_stats(&std::fs::read_to_string(&dest).unwrap());
+        assert!(count >= 3);
+        assert_eq!(parsed.accent, Some(Color::hex(0xff2a85)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_bg_image_url_and_data_uri() {
+        let css = r#"
+            :root {
+                --bg-image: url("http://127.0.0.1:3131/uploads/aurora.png");
+                --bg-image-opacity: 0.82;
+                --bg-image-blur: 14px;
+            }
+        "#;
+        let (parsed, count) = parse_css_full(css);
+        assert_eq!(count, 3);
+        assert_ne!(parsed.theme.bg_image_hash, 0);
+        assert_eq!(
+            parsed.bg_image.as_deref(),
+            Some("http://127.0.0.1:3131/uploads/aurora.png")
+        );
+        assert_eq!(parsed.theme.bg_image_opacity, Some(0.82));
+        assert_eq!(parsed.theme.bg_image_blur, Some(14.0));
+
+        let data_css = r#"
+            body {
+                background-image: url("data:image/png;base64,iVBORw0KGgo=");
+            }
+        "#;
+        let (parsed_data, count_data) = parse_css_full(data_css);
+        assert_eq!(count_data, 1);
+        assert_eq!(
+            parsed_data.bg_image.as_deref(),
+            Some("data:image/png;base64,iVBORw0KGgo=")
+        );
+
+        let unsafe_css = r#"
+            :root {
+                --bg-image: url("javascript:alert(1)");
+                --bg-image: url("file:///C:/secret.png");
+            }
+        "#;
+        let (parsed_bad, count_bad) = parse_css_full(unsafe_css);
+        assert_eq!(count_bad, 0);
+        assert_eq!(parsed_bad.theme.bg_image_hash, 0);
+        assert!(parsed_bad.bg_image.is_none());
     }
 }

@@ -747,5 +747,15 @@
  "Enter a valid 17–20 digit Discord Application ID": "Geçerli 17–20 haneli bir Discord Uygulama Kimliği girin",
  "Native WESTFY Discord Rich Presence with logo badge & download button": "WESTFY logosu ve indirme butonuyla yerel Discord Rich Presence",
  "Configurable Discord Application ID and automatic GitHub Releases updates": "Özelleştirilebilir Discord Application ID ve otomatik GitHub güncellemeleri",
- "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Liquid Glass ve Spotify temalarıyla Windows odaklı düşük RAM yapısı"
+ "Windows-first low-RAM build with Liquid Glass & Spotify themes": "Liquid Glass ve Spotify temalarıyla Windows odaklı düşük RAM yapısı",
+ "Import theme (.css)…": "Tema yükle (.css)…",
+ "Theme applied: {name}": "Tema uygulandı: {name}",
+ "Theme applied": "Tema uygulandı",
+ "Couldn’t load theme file (no valid WESTFY CSS rules found)": "Tema yüklenemedi (geçerli WESTFY CSS kuralı bulunamadı)",
+ "Reset theme": "Temayı sıfırla",
+ "Drag and drop any .css theme file onto the WESTFY window, or load one from disk.": "İndirdiğin .css tema dosyasını doğrudan WESTFY penceresine sürükleyip bırakabilir veya bilgisayardan seçebilirsin.",
+ "Open theme store…": "Tema mağazasını aç…",
+ "lzoynwest Theme Store integration with 1-click CSS import": "lzoynwest Tema Mağazası bağlantısı ve tek tıkla .css yükleme",
+ "Custom wallpaper photo support (--bg-image) & drag-and-drop themes": "Özel arka plan fotoğrafı (--bg-image) ve sürükle-bırak tema desteği",
+ "Extended CSS theme variables & automatic GitHub Releases updates": "Genişletilmiş CSS tema değişkenleri ve otomatik GitHub güncellemeleri"
 }

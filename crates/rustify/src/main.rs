@@ -580,7 +580,11 @@ impl App for Rustify {
         }
         self.css
             .set_enabled(self.desk.as_ref().is_some_and(|d| d.extra.custom_css));
-        self.css.poll();
+        if css::take_reload() {
+            self.css.force_reload();
+        } else {
+            self.css.poll();
+        }
         css::apply_to_context(ctx, ACCENT);
         if let Some(w) = self.window.as_deref() {
             self.mini.observe(w);
@@ -693,7 +697,12 @@ impl App for Rustify {
     }
     fn file_dropped(&mut self, ctx: &mut Context, p: &std::path::Path) {
         if let Some(d) = self.desk.as_mut() {
-            if p.is_dir() {
+            if css::is_css_file(p) {
+                if d.import_css_file(ctx, p) {
+                    self.css.set_enabled(true);
+                    self.css.force_reload();
+                }
+            } else if p.is_dir() {
                 d.add_folder(p.to_string_lossy().into_owned());
                 d.go(Route::Files)
             } else if local_files::is_audio_file(p) {

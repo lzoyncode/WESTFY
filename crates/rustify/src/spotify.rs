@@ -24,7 +24,13 @@ pub fn head_cover(w: f32) -> f32 {
     if w < 560. { 115. } else if w < 860. { 162. } else { 208. }
 }
 fn panel_color() -> Color {
-    css::active().panel_bg.unwrap_or(PANEL)
+    if let Some(c) = css::active().panel_bg {
+        return c;
+    }
+    if css::active().bg_image_hash != 0 {
+        return PANEL.fade(0.76);
+    }
+    PANEL
 }
 fn raised_color() -> Color {
     css::active().surface_bg.unwrap_or(RAISED)

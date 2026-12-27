@@ -1079,6 +1079,29 @@ impl Desk {
         self.prefs.local_folders.retain(|p| p != path);
         self.forget(vec![path.into()])
     }
+    pub fn import_css_file(&mut self, ctx: &mut Context, path: &std::path::Path) -> bool {
+        match css::import_css_file(path) {
+            Ok(name) => {
+                self.extra.custom_css = true;
+                self.look.apply(ctx);
+                self.save();
+                let msg = match name {
+                    Some(n) => tf("Theme applied: {name}", &[("name", &n)]),
+                    None => tr("Theme applied").to_owned(),
+                };
+                ctx.toast(Some(Icon::Check), &msg);
+                ctx.request_repaint();
+                true
+            }
+            Err(_) => {
+                ctx.toast(
+                    Some(Icon::Warning),
+                    tr("Couldn’t load theme file (no valid WESTFY CSS rules found)"),
+                );
+                false
+            }
+        }
+    }
     fn forget_files(&mut self) {
         let files = std::mem::take(&mut self.prefs.local_files);
         self.forget(files.into_iter().map(PathBuf::from).collect())
@@ -1424,6 +1447,22 @@ impl Desk {
             self.extra.custom_css ^= true;
             self.save();
         }
+        para(
+            ui,
+            tr("Drag and drop any .css theme file onto the WESTFY window, or load one from disk."),
+        );
+        ui.horizontal(|ui| {
+            if action(ui, tr("Open theme store…"), Icon::Palette, true) {
+                ui.ctx
+                    .host_commands
+                    .push(HostCommand::OpenUrl(css::THEME_STORE_URL.to_owned()));
+            }
+            if action(ui, tr("Import theme (.css)…"), Icon::Download, false) {
+                if let Some(path) = native::pick_css() {
+                    let _ = self.import_css_file(ui.ctx, std::path::Path::new(&path));
+                }
+            }
+        });
         if self.extra.custom_css {
             let css_path = css::default_css_path();
             para(
@@ -1439,6 +1478,12 @@ impl Desk {
                 }
                 if action(ui, tr("Open file"), Icon::Pencil, false) {
                     css::open_file(&css_path);
+                }
+                if action(ui, tr("Reset theme"), Icon::Undo, false) {
+                    self.extra.custom_css = false;
+                    self.save();
+                    css::request_reload();
+                    ui.ctx.request_repaint();
                 }
             });
         }

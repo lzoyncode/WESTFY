@@ -205,8 +205,9 @@ pub fn pick_image() -> Option<String> {
 }
 
 #[cfg(windows)]
-pub fn pick_exe() -> Option<String> {
-    std::thread::spawn(|| unsafe {
+fn pick_file_with_ext(ext: &str) -> Option<String> {
+    let suffix = format!(".{ext}");
+    std::thread::spawn(move || unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
         let _apt = Apartment;
         let dialog: IFileOpenDialog =
@@ -222,15 +223,30 @@ pub fn pick_exe() -> Option<String> {
             .ok()?;
         let text = path.to_string().ok();
         CoTaskMemFree(Some(path.0.cast()));
-        text.filter(|p| p.to_ascii_lowercase().ends_with(".exe"))
+        text.filter(|p| p.to_ascii_lowercase().ends_with(&suffix))
     })
     .join()
     .ok()
     .flatten()
 }
 
+#[cfg(windows)]
+pub fn pick_exe() -> Option<String> {
+    pick_file_with_ext("exe")
+}
+
 #[cfg(not(windows))]
 pub fn pick_exe() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+pub fn pick_css() -> Option<String> {
+    pick_file_with_ext("css")
+}
+
+#[cfg(not(windows))]
+pub fn pick_css() -> Option<String> {
     None
 }
 

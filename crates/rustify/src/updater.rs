@@ -1515,9 +1515,9 @@ pub(super) fn update_secondary(ui: &mut Ui, slot: Rect, label: &str) -> bool {
 // Keep the short in-app list available offline, including for manual upgrades.
 fn highlights() -> impl Iterator<Item = &'static str> {
     [
-        tr("Native WESTFY Discord Rich Presence with logo badge & download button"),
-        tr("Configurable Discord Application ID and automatic GitHub Releases updates"),
-        tr("Windows-first low-RAM build with Liquid Glass & Spotify themes"),
+        tr("lzoynwest Theme Store integration with 1-click CSS import"),
+        tr("Custom wallpaper photo support (--bg-image) & drag-and-drop themes"),
+        tr("Extended CSS theme variables & automatic GitHub Releases updates"),
     ]
     .into_iter()
 }

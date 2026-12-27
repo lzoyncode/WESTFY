@@ -1127,6 +1127,15 @@ const MAX_PENDING_ART: usize = 16;
 pub const COVER_PX: u32 = 512;
 
 #[derive(Default)]
+struct CustomWallpaper {
+    active_key: String,
+    generation: u64,
+    loading: bool,
+    image: Option<(ImageId, u32, u32)>,
+    rx: Option<mpsc::Receiver<(u64, Option<(u32, u32, Vec<u8>)>)>>,
+}
+
+#[derive(Default)]
 pub struct Art {
     images: HashMap<String, ImageEntry>,
     bytes: usize,
@@ -1141,6 +1150,7 @@ pub struct Art {
     wall: Option<ImageId>,
     previous: Option<ImageId>,
     since: f64,
+    custom_wall: CustomWallpaper,
 }
 fn url_hash(url: &str) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
@@ -1236,6 +1246,9 @@ impl Art {
         self.pending.is_empty()
     }
     pub fn clear(&mut self, ctx: &mut Context) {
+        if let Some((id, _, _)) = self.custom_wall.image.take() {
+            ctx.remove_image(id);
+        }
         for (_, e) in self.images.drain() {
             ctx.remove_image(e.id);
             ctx.remove_image(e.blur)
@@ -1337,8 +1350,91 @@ impl Art {
         self.trim(ctx);
         ctx.request_repaint()
     }
+    /// Renders a custom `--bg-image` wallpaper when active and ready.
+    pub fn custom_wallpaper(&mut self, ctx: &mut Context, g: ImageId, color: u32) -> bool {
+        let theme = css::active();
+        let source = (theme.bg_image_hash != 0)
+            .then(css::active_bg_image)
+            .flatten();
+        let Some(source) = source else {
+            if let Some((id, _, _)) = self.custom_wall.image.take() {
+                ctx.remove_image(id);
+            }
+            self.custom_wall.active_key.clear();
+            self.custom_wall.loading = false;
+            self.custom_wall.rx = None;
+            return false;
+        };
+
+        let blur_px = theme.bg_image_blur.unwrap_or(0.0).clamp(0.0, 36.0);
+        let key = format!("{source}|{}", (blur_px * 10.0).round() as u32);
+
+        if self.custom_wall.active_key != key {
+            if let Some((id, _, _)) = self.custom_wall.image.take() {
+                ctx.remove_image(id);
+            }
+            self.custom_wall.generation = self.custom_wall.generation.wrapping_add(1);
+            let generation = self.custom_wall.generation;
+            self.custom_wall.active_key = key;
+            self.custom_wall.loading = true;
+
+            let (tx, rx) = mpsc::channel();
+            self.custom_wall.rx = Some(rx);
+            let _ = std::thread::Builder::new()
+                .name("westfy-bg-img".into())
+                .spawn(move || {
+                    let decoded = load_custom_wallpaper(&source, blur_px);
+                    let _ = tx.send((generation, decoded));
+                });
+        }
+
+        if let Some(rx) = self.custom_wall.rx.as_ref() {
+            if let Ok((gen_id, decoded)) = rx.try_recv() {
+                if gen_id == self.custom_wall.generation {
+                    self.custom_wall.loading = false;
+                    self.custom_wall.rx = None;
+                    if let Some((w, h, rgba)) = decoded {
+                        let id = ctx.add_image(w, h, rgba);
+                        self.custom_wall.image = Some((id, w, h));
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        }
+
+        if self.custom_wall.loading {
+            ctx.request_repaint_after(Duration::from_millis(45));
+        }
+
+        let Some((id, w, h)) = self.custom_wall.image else {
+            return false;
+        };
+        let alpha = theme.bg_image_opacity.unwrap_or(0.78).clamp(0.0, 1.0);
+        if alpha < 0.999 {
+            background(ctx, g, color);
+        }
+        let s = ctx.screen;
+        let uv = cover_uv(w, h, s);
+        let mut p = ctx.background();
+        if alpha > 0.001 {
+            p.image(s, 0., id, uv, Color::white(alpha));
+            let ov = theme.bg_overlay_opacity.unwrap_or(1.0);
+            p.gradient(
+                s,
+                0.,
+                Color::hex(0x080714).fade((0.28 * alpha * ov).clamp(0., 0.85)),
+                Color::hex(0x080714).fade((0.54 * alpha * ov).clamp(0., 0.92)),
+                vec2(-0.14, 1.),
+            );
+        }
+        true
+    }
+
     /// `light` is the brightest the picture may get behind text, from 0 to 255.
     pub fn wallpaper(&mut self, ctx: &mut Context, art: Option<&ImageSet>, g: ImageId, color: u32, light: f32) {
+        if self.custom_wallpaper(ctx, g, color) {
+            return;
+        }
         let id = art.and_then(|art| {
             urls(art).find_map(|u| {
                 self.images.get_mut(&*u).map(|e| {
@@ -1647,6 +1743,86 @@ impl Desk {
     }
 }
 
+fn cover_uv(tex_w: u32, tex_h: u32, area: Rect) -> Rect {
+    let ratio = (tex_w.max(1) as f32 / tex_h.max(1) as f32).max(0.01);
+    let target = (area.width().max(1.0) / area.height().max(1.0)).max(0.01);
+    if ratio > target {
+        let w = (target / ratio).clamp(0.05, 1.0);
+        rect((1.0 - w) * 0.5, 0.0, w, 1.0)
+    } else {
+        let h = (ratio / target).clamp(0.05, 1.0);
+        rect(0.0, (1.0 - h) * 0.5, 1.0, h)
+    }
+}
+
+fn load_custom_wallpaper(source: &str, blur_px: f32) -> Option<(u32, u32, Vec<u8>)> {
+    const MAX_BYTES: usize = 6 * 1024 * 1024;
+    let raw = if source.starts_with("data:") {
+        let comma = source.find(',')?;
+        let header = &source[..comma];
+        let lower_header = header.to_ascii_lowercase();
+        if !lower_header.contains(";base64")
+            || !(lower_header.starts_with("data:image/png")
+                || lower_header.starts_with("data:image/jpeg")
+                || lower_header.starts_with("data:image/jpg"))
+        {
+            return None;
+        }
+        let encoded = &source[comma + 1..];
+        if encoded.len() > MAX_BYTES * 4 / 3 + 128 {
+            return None;
+        }
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .ok()?;
+        if bytes.is_empty() || bytes.len() > MAX_BYTES {
+            return None;
+        }
+        bytes
+    } else if source.starts_with("http://") || source.starts_with("https://") {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .build()
+            .ok()?;
+        let resp = client.get(source).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        if resp.content_length().is_some_and(|len| len > MAX_BYTES as u64) {
+            return None;
+        }
+        let bytes = resp.bytes().ok()?;
+        if bytes.is_empty() || bytes.len() > MAX_BYTES {
+            return None;
+        }
+        bytes.to_vec()
+    } else {
+        return None;
+    };
+
+    decode_custom_wallpaper_bytes(&raw, blur_px)
+}
+
+fn decode_custom_wallpaper_bytes(raw: &[u8], blur_px: f32) -> Option<(u32, u32, Vec<u8>)> {
+    let img = image::load_from_memory(raw).ok()?;
+    let max_dim = if blur_px > 0.5 { 720 } else { 1600 };
+    let img = if img.width().max(img.height()) > max_dim {
+        img.resize(max_dim, max_dim, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let img = if blur_px > 0.5 {
+        img.blur((blur_px / 2.6).clamp(0.5, 14.0))
+    } else {
+        img
+    };
+    let w = img.width().max(1);
+    let h = img.height().max(1);
+    Some((w, h, img.into_rgba8().into_raw()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1889,5 +2065,27 @@ mod tests {
         );
         assert_eq!(blocks[1][2].0, " and more.");
         assert_eq!(blocks[2][0].0, "End.");
+    }
+
+    #[test]
+    fn decodes_custom_wallpaper_data_uri_and_computes_cover_uv() {
+        let mut png = Vec::new();
+        let rgba = image::RgbaImage::from_pixel(4, 2, image::Rgba([90, 140, 220, 255]));
+        image::DynamicImage::ImageRgba8(rgba)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        use base64::Engine;
+        let uri = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&png)
+        );
+        let (w, h, bytes) = load_custom_wallpaper(&uri, 4.0).unwrap();
+        assert_eq!((w, h), (4, 2));
+        assert_eq!(bytes.len(), 4 * 2 * 4);
+
+        let uv_wide_tex = cover_uv(1600, 900, rect(0., 0., 900., 900.));
+        assert!(uv_wide_tex.width() < 0.99 && (uv_wide_tex.height() - 1.0).abs() < 0.001);
+        let uv_tall_tex = cover_uv(900, 1600, rect(0., 0., 1600., 900.));
+        assert!(uv_tall_tex.height() < 0.99 && (uv_tall_tex.width() - 1.0).abs() < 0.001);
     }
 }
